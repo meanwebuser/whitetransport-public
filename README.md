@@ -109,12 +109,17 @@ catalog metrics пока нет: честный ответ autobenchmark — `nu
 
 ## Скачать
 
-Полный релиз `0.5.0` для Android 13+, macOS Apple Silicon, Ubuntu x64 и
+Полный релиз `0.5.0` для macOS Apple Silicon, Ubuntu x64 и
 Windows x64 находится на странице
 [Releases](https://github.com/meanwebuser/whitetransport-public/releases/tag/v0.5.0).
 Артефакты включают native runtime, клиентскую конфигурацию и sing-box; их SHA-256
 опубликованы рядом с файлами. Все версии `0.5.x` используют одну линию
 совместимости, а `0.6.x` будет отдельной линией.
+
+Для Android берите [`0.5.3`](https://github.com/meanwebuser/whitetransport-public/releases/tag/v0.5.3).
+Сборки `0.5.0`-`0.5.2` носят то же имя пакета, что и whitelist-bypass, и
+затирают его. `0.5.3` ставится отдельным приложением, старый WhiteTransport
+удалите вручную.
 
 ## Что видно в продукте
 

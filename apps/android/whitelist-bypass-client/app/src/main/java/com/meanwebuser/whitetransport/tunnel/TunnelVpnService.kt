@@ -233,25 +233,26 @@ class TunnelVpnService : VpnService() {
 
         startForegroundNotification()
 
+        // Exit nodes may have no IPv6, and the tunnel only learns that after it
+        // has accepted the connection, so apps never fall back to IPv4. With no
+        // IPv6 address, route or DNS server here, Android blocks IPv6 for the
+        // apps in the VPN: they use IPv4 at once and nothing leaks past it.
         val builder = Builder()
             .setSession(Vpn.SESSION_NAME)
             .addAddress(Vpn.ADDRESS, Vpn.PREFIX_LENGTH)
-            .addAddress(Vpn.ADDRESS_V6, Vpn.PREFIX_LENGTH_V6)
             .addRoute(Vpn.ROUTE, 0)
-            .addRoute(Vpn.ROUTE_V6, 0)
             .setMtu(Vpn.MTU)
-        TunnelServiceState.logCallback?.invoke("VPN builder: full IPv4+IPv6 route via TUN")
+        TunnelServiceState.logCallback?.invoke("VPN builder: full IPv4 route via TUN, IPv6 blocked")
 
         val dnsServers = when (Prefs.dnsMode) {
             DnsMode.SYSTEM -> {
                 val systemDns = getSystemDnsServers()
-                systemDns.ifEmpty { listOf(Vpn.DNS_PRIMARY, Vpn.DNS_SECONDARY) }
+                ipv4DnsServers(systemDns).ifEmpty { listOf(Vpn.DNS_PRIMARY, Vpn.DNS_SECONDARY) }
             }
             DnsMode.CUSTOM -> {
                 val primary = Prefs.dnsPrimary.trim()
                 val secondary = Prefs.dnsSecondary.trim()
-                listOf(primary, secondary)
-                    .filter(String::isNotEmpty)
+                ipv4DnsServers(listOf(primary, secondary))
                     .ifEmpty { listOf(Vpn.DNS_PRIMARY, Vpn.DNS_SECONDARY) }
             }
         }
@@ -475,6 +476,9 @@ internal data class DirectDnsBypassRoute(
     val address: String,
     val prefixLength: Int,
 )
+
+internal fun ipv4DnsServers(dnsServers: List<String>): List<String> =
+    dnsServers.map(String::trim).filter { it.isNotEmpty() && ':' !in it }
 
 internal fun buildDirectDnsBypassRoutes(dnsServers: List<String>): List<DirectDnsBypassRoute> =
     dnsServers.map { rawAddress ->
