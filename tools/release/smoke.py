@@ -115,6 +115,19 @@ def wait_for_api(api: int, daemon: subprocess.Popen, seconds: int = 60) -> bool:
     return False
 
 
+def wait_for_nodes(api: int, seconds: int = 120) -> bool:
+    """Exit nodes announce themselves some time after the daemon starts."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            if json.dumps(call(api, "/v1/nodes", timeout=10)).count('"node_id"'):
+                return True
+        except OSError:
+            pass
+        time.sleep(3)
+    return False
+
+
 def connect(api: int, node: str) -> str:
     try:
         return str(call(api, "/v1/session/connect", {"node_id": node}).get("state", ""))
@@ -172,6 +185,10 @@ def main() -> int:
                     print("smoke: FAIL: the daemon did not start")
                     return 1
                 print("smoke: the daemon answers")
+                if not wait_for_nodes(api):
+                    print("smoke: FAIL: no exit node was found")
+                    return 1
+                print("smoke: an exit node was found")
                 direct = curl(IP_URL)
                 for attempt in range(1, args.attempts + 1):
                     problem = try_session(api, socks, node, direct)
