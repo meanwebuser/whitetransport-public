@@ -75,6 +75,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
       - if: matrix.target != 'android'
         run: go install "github.com/wailsapp/wails/v2/cmd/wails@$WAILS_VERSION"
+      - name: Put Go where the Xcode project looks for it
+        if: matrix.target == 'macos'
+        run: sudo mkdir -p /usr/local/go/bin && sudo ln -sf "$(command -v go)" /usr/local/go/bin/go
       - if: matrix.target == 'android'
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -95,7 +98,9 @@ jobs:
           compression-level: 0
 
   smoke-desktop:
-    needs: build
+    needs: [check, build]
+    # One broken platform should not hide the state of the others.
+    if: ${{ !cancelled() && needs.check.result == 'success' }}
     strategy:
       fail-fast: false
       # All clients share one signalling account, so they connect one by one.
@@ -136,7 +141,8 @@ jobs:
             --daemon "$dir/whitetransportd${{ matrix.exe }}" --sing-box "$dir/resources/sing-box${{ matrix.exe }}"
 
   smoke-android:
-    needs: build
+    needs: [check, build]
+    if: ${{ !cancelled() && needs.check.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
