@@ -124,7 +124,9 @@ android {
         }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            // Release builds are signed afterwards with the release key. The
+            // debug key in this repository is public: anyone can sign with it.
+            signingConfig = if (System.getenv("WT_ANDROID_UNSIGNED") == "1") null else signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

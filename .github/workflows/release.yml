@@ -1,0 +1,206 @@
+name: Release
+
+# A version tag builds every platform, checks the packages and prepares a draft
+# release; a person publishes it. A manual run or a pull request that touches
+# the release tooling does the same without a draft.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+  pull_request:
+    paths: ['tools/release/**', '.github/workflows/release.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  WAILS_VERSION: v2.12.0
+  GOMOBILE_VERSION: v0.0.0-20260611195102-4dd8f1dbf5d2
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: version
+        name: The tag and all platforms have one version
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          version="$(python3 tools/release/version.py "$TAG")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - run: python3 tools/public_secret_scan.py .
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go/go.mod
+          cache-dependency-path: core/go/go.sum
+      - name: Go tests
+        working-directory: core/go
+        # The tests of internal/runtime need a helper that is not in this snapshot.
+        run: go list ./... | grep -v '/internal/runtime$' | xargs go test -short
+
+  build:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest supported Ubuntu, so that the app also runs on newer ones.
+          - { target: ubuntu, os: ubuntu-22.04 }
+          - { target: windows, os: ubuntu-24.04 }
+          - { target: macos, os: macos-15 }
+          - { target: android, os: ubuntu-24.04 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go/go.mod
+          cache-dependency-path: |
+            core/go/go.sum
+            apps/native-gui/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+      - if: matrix.target == 'ubuntu'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+      - if: matrix.target != 'android'
+        run: go install "github.com/wailsapp/wails/v2/cmd/wails@$WAILS_VERSION"
+      - if: matrix.target == 'android'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - if: matrix.target == 'android'
+        run: |
+          go install "golang.org/x/mobile/cmd/gomobile@$GOMOBILE_VERSION" "golang.org/x/mobile/cmd/gobind@$GOMOBILE_VERSION"
+      - name: Build ${{ matrix.target }}
+        env:
+          CLIENT_PROFILE_JSON: ${{ secrets.CLIENT_PROFILE_JSON }}
+        run: bash tools/release/build.sh ${{ matrix.target }} dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+
+  smoke-desktop:
+    needs: build
+    strategy:
+      fail-fast: false
+      # All clients share one signalling account, so they connect one by one.
+      max-parallel: 1
+      matrix:
+        include:
+          - { target: ubuntu, os: ubuntu-24.04, dir: ubuntu-x64, exe: '' }
+          - { target: windows, os: windows-2025, dir: windows-x64, exe: .exe }
+          - { target: macos, os: macos-15, dir: WhiteTransport.app/Contents/MacOS, exe: '' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-${{ matrix.target }}
+          path: dist
+      - name: Unpack
+        run: |
+          mkdir app
+          if [ "$RUNNER_OS" = macOS ]; then ditto -x -k dist/*.zip app; else tar -xzf dist/*.tar.gz -C app; fi
+      - if: matrix.target == 'ubuntu'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-0 xvfb
+      - if: matrix.target == 'macos'
+        run: codesign --verify --deep --strict app/WhiteTransport.app
+      - name: Start the app, connect, load a page
+        run: |
+          dir='app/${{ matrix.dir }}'
+          screen=()
+          if [ "$RUNNER_OS" = Linux ]; then screen=(xvfb-run -a); fi
+          "${screen[@]}" python tools/release/smoke.py --gui "$dir/WhiteTransport${{ matrix.exe }}" \
+            --daemon "$dir/whitetransportd${{ matrix.exe }}" --sing-box "$dir/resources/sing-box${{ matrix.exe }}"
+
+  smoke-android:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-android
+          path: dist
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Install on Android 13 and start
+        uses: reactivecircus/android-emulator-runner@c9c93e6ba9c4194322e114c40970d5983d9a07cc # v2.38.0
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash tools/release/smoke-android.sh dist/*-unsigned.apk
+
+  package:
+    needs: [check, build, smoke-desktop, smoke-android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Only version tags may use this environment, so nothing else can reach the
+    # Android key: not a branch, not a pull request.
+    environment: ${{ github.ref_type == 'tag' && 'release' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: dist
+      - name: Sign the APK
+        if: github.ref_type == 'tag'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: bash tools/release/sign-android.sh dist/*-unsigned.apk
+      - name: Checksums
+        run: cd dist && sha256sum WhiteTransport-* | tee SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: dist/*
+          compression-level: 0
+
+  draft:
+    if: github.ref_type == 'tag'
+    needs: [check, package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: dist
+      - name: Prepare a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" dist/* --draft --verify-tag --generate-notes --title "WhiteTransport ${TAG#v}"
