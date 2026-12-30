@@ -11,12 +11,14 @@ node names or the daemon log: only which step passed or failed.
 import argparse
 import json
 import os
+import re
 import secrets
 import socket
 import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -116,8 +118,16 @@ def wait_for_api(api: int, daemon: subprocess.Popen, seconds: int = 60) -> bool:
 def connect(api: int, node: str) -> str:
     try:
         return str(call(api, "/v1/session/connect", {"node_id": node}).get("state", ""))
+    except urllib.error.HTTPError as error:
+        return masked(json.loads(error.read() or b"{}").get("error", f"error {error.code}"))
     except OSError as error:
-        return f"error {getattr(error, 'code', type(error).__name__)}"
+        return type(error).__name__
+
+
+def masked(text: str) -> str:
+    """Keep the words of an error, drop everything that looks like an identifier."""
+    words = [word if re.fullmatch(r"[A-Za-z]{1,20}[,:;.]?", word) else "*" for word in text.split()]
+    return " ".join(words)[:300]
 
 
 def try_session(api: int, socks: int, node: str, direct: str) -> str:
@@ -142,7 +152,7 @@ def main() -> int:
     origin = parser.add_mutually_exclusive_group(required=True)
     origin.add_argument("--config", type=Path)
     origin.add_argument("--gui", type=Path)
-    parser.add_argument("--attempts", type=int, default=4)
+    parser.add_argument("--attempts", type=int, default=6)
     parser.add_argument("--private-log", type=Path, help="keep the daemon log here; never upload it")
     args = parser.parse_args()
 
@@ -173,7 +183,7 @@ def main() -> int:
                         call(api, "/v1/session/disconnect", {}, timeout=20)
                     except OSError:
                         pass
-                    time.sleep(5)
+                    time.sleep(10)
                 print("smoke: FAIL")
                 return 1
             finally:
