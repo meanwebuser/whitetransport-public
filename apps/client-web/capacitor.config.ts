@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from '@capacitor/cli'
 
 const config: CapacitorConfig = {
-  appId: 'bypass.whitelist',
+  appId: 'com.meanwebuser.whitetransport',
   appName: 'WhiteTransport',
   webDir: 'dist',
   // Embed mode: the Android project already exists at apps/android/whitelist-bypass-client

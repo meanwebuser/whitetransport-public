@@ -17,6 +17,14 @@ import org.junit.Test
 
 class TunnelBridgeStartupContractTest {
     @Test
+    fun `IPv6 DNS servers stay out so that Android keeps IPv6 blocked`() {
+        assertEquals(
+            listOf("192.168.2.1", "8.8.8.8"),
+            ipv4DnsServers(listOf(" 192.168.2.1 ", "", "2001:4860:4860::8888", "fe80::1%wlan0", "8.8.8.8")),
+        )
+    }
+
+    @Test
     fun `direct DNS bypass uses exact host routes and removes duplicates`() {
         assertEquals(
             listOf(
