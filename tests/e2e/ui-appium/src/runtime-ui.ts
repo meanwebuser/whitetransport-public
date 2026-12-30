@@ -395,7 +395,7 @@ function androidRuntimeUiApp(): RuntimeUiApp {
       // report a false missing-element failure against a healthy activity.
       await browser.pressKeyCode(187).catch(() => undefined);
       await browser.pressKeyCode(3).catch(() => undefined);
-      await browser.activateApp(process.env.WT_E2E_ANDROID_PACKAGE ?? 'bypass.whitelist');
+      await browser.activateApp(process.env.WT_E2E_ANDROID_PACKAGE ?? 'com.meanwebuser.whitetransport');
       await (await byAndroidLabels(['WhiteTransport', 'WHITETRANSPORT'])).waitForExist({ timeout: 60000 });
       await (await byAndroidLabels(['Disconnected', 'Отключено'])).waitForExist({ timeout: 60000 });
       await (await byAndroidLabels(['Connect', 'Подключиться'])).waitForExist({ timeout: 60000 });

@@ -16,7 +16,7 @@ export function androidCapabilities(): Record<string, unknown> {
     'appium:automationName': 'UiAutomator2',
     'appium:deviceName': process.env.WT_E2E_ANDROID_DEVICE ?? udid ?? 'Android',
     'appium:app': app,
-    'appium:appPackage': process.env.WT_E2E_ANDROID_PACKAGE ?? 'bypass.whitelist',
+    'appium:appPackage': process.env.WT_E2E_ANDROID_PACKAGE ?? 'com.meanwebuser.whitetransport',
     'appium:appActivity': process.env.WT_E2E_ANDROID_ACTIVITY ?? '.CapacitorMainActivity',
     'appium:appWaitActivity': process.env.WT_E2E_ANDROID_WAIT_ACTIVITY ?? '.CapacitorMainActivity',
     // Real-device lanes commonly rebuild without bumping versionCode. Always
